@@ -100,6 +100,52 @@
 
         <!-- Middle & Right panel: Actions, Logs & Discord integration -->
         <div class="lg:col-span-2 space-y-6">
+
+            <!-- Direct Live Audio Recording and Suppression -->
+            <div class="bg-gray-800 border border-gray-700 rounded-xl p-6 shadow-lg">
+                <h2 class="text-lg font-semibold border-b border-gray-700 pb-3 mb-4 flex items-center gap-2 text-green-400">
+                    <i class="fa-solid fa-microphone"></i> Grabar Audio Directamente desde la App
+                </h2>
+                <p class="text-xs text-gray-400 mb-6">
+                    Graba tu voz directamente usando tu micrófono local, reprodúcela para escuchar el ruido ambiente original, luego procésala en tiempo real y descarga o reproduce la versión limpia.
+                </p>
+
+                <div class="flex flex-col md:flex-row items-center justify-between gap-6 bg-gray-900 border border-gray-800 rounded-lg p-5">
+                    <div class="flex items-center gap-4">
+                        <button id="record-btn" onclick="toggleRecording()" class="flex items-center justify-center h-14 w-14 rounded-full bg-red-600 hover:bg-red-700 text-white shadow-lg transition-transform hover:scale-105">
+                            <i id="record-icon" class="fa-solid fa-microphone text-xl"></i>
+                        </button>
+                        <div>
+                            <p id="record-status" class="text-sm font-semibold text-gray-300">Listo para grabar</p>
+                            <p id="record-timer" class="text-xs text-gray-500">00:00</p>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap gap-2 w-full md:w-auto justify-center">
+                        <button id="play-original-btn" onclick="playOriginal()" disabled class="bg-gray-800 hover:bg-gray-700 text-gray-500 border border-gray-700 px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-not-allowed">
+                            <i class="fa-solid fa-play"></i> Escuchar Original
+                        </button>
+                        <button id="process-rec-btn" onclick="processRecording()" disabled class="bg-indigo-600 hover:bg-indigo-700 text-white disabled:bg-gray-800 disabled:text-gray-500 disabled:border-gray-700 disabled:cursor-not-allowed px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i> Limpiar Audio
+                        </button>
+                        <button id="play-clean-btn" onclick="playClean()" disabled class="bg-green-800 hover:bg-green-700 text-white disabled:bg-gray-800 disabled:text-gray-500 disabled:border-gray-700 disabled:cursor-not-allowed px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-volume-high"></i> Escuchar Limpio
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 hidden" id="audio-players-container">
+                    <div>
+                        <p class="text-xs text-gray-500 mb-1">Audio Original Grabadó:</p>
+                        <audio id="original-audio-element" controls class="w-full h-8 bg-gray-900 rounded"></audio>
+                    </div>
+                    <div>
+                        <p class="text-xs text-gray-500 mb-1">Audio Limpio (Sin Ruido Ambiente):</p>
+                        <audio id="clean-audio-element" controls class="w-full h-8 bg-gray-900 rounded"></audio>
+                    </div>
+                </div>
+            </div>
+
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <!-- Direct Audio Processing (WAV upload) -->
                 <div class="bg-gray-800 border border-gray-700 rounded-xl p-6 shadow-lg flex flex-col justify-between">
@@ -208,6 +254,239 @@
     </div>
 
     <script>
+        // --- Web Audio Recording logic ---
+        let mediaRecorder = null;
+        let recordedChunks = [];
+        let originalBlob = null;
+        let cleanBlob = null;
+        let recordInterval = null;
+        let recordingSeconds = 0;
+
+        async function toggleRecording() {
+            const btn = document.getElementById('record-btn');
+            const icon = document.getElementById('record-icon');
+            const status = document.getElementById('record-status');
+            const timer = document.getElementById('record-timer');
+
+            // If recording is active, stop it
+            if (mediaRecorder && mediaRecorder.state === "recording") {
+                mediaRecorder.stop();
+                btn.className = "flex items-center justify-center h-14 w-14 rounded-full bg-red-600 hover:bg-red-700 text-white shadow-lg transition-transform hover:scale-105";
+                icon.className = "fa-solid fa-microphone text-xl";
+                status.textContent = "Grabación finalizada";
+                clearInterval(recordInterval);
+                return;
+            }
+
+            // Request Mic permissions and start recording
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                recordedChunks = [];
+
+                // standard MediaRecorder (encodes as webm or ogg depending on browser, but we can process it)
+                // To support broad browser compatibility, we can record standard formats.
+                let options = { mimeType: 'audio/webm' };
+                if (!MediaRecorder.isTypeSupported(options.mimeType)) {
+                    options = { mimeType: 'audio/ogg' };
+                }
+                if (!MediaRecorder.isTypeSupported(options.mimeType)) {
+                    options = {}; // browser default
+                }
+
+                mediaRecorder = new MediaRecorder(stream, options);
+
+                mediaRecorder.ondataavailable = (event) => {
+                    if (event.data.size > 0) {
+                        recordedChunks.push(event.data);
+                    }
+                };
+
+                mediaRecorder.onstop = () => {
+                    // Combine chunks into a single Blob
+                    const mime = mediaRecorder.mimeType || 'audio/webm';
+                    originalBlob = new Blob(recordedChunks, { type: mime });
+
+                    // Create object URL and attach to hidden/visible original audio player
+                    const audioUrl = URL.createObjectURL(originalBlob);
+                    const origAudio = document.getElementById('original-audio-element');
+                    origAudio.src = audioUrl;
+
+                    document.getElementById('audio-players-container').classList.remove('hidden');
+
+                    // Enable original playing and processing
+                    const playOrigBtn = document.getElementById('play-original-btn');
+                    playOrigBtn.disabled = false;
+                    playOrigBtn.className = "bg-gray-800 hover:bg-gray-700 text-white border border-gray-700 px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer";
+
+                    const processBtn = document.getElementById('process-rec-btn');
+                    processBtn.disabled = false;
+
+                    // Stop all stream tracks to release microphone
+                    stream.getTracks().forEach(track => track.stop());
+                };
+
+                mediaRecorder.start();
+
+                // UI feedback
+                btn.className = "flex items-center justify-center h-14 w-14 rounded-full bg-gray-700 border border-red-500 text-red-500 shadow-lg animate-pulse transition-transform hover:scale-105";
+                icon.className = "fa-solid fa-square text-xl";
+                status.textContent = "Grabando desde micrófono...";
+
+                // Start timer
+                recordingSeconds = 0;
+                timer.textContent = "00:00";
+                clearInterval(recordInterval);
+                recordInterval = setInterval(() => {
+                    recordingSeconds++;
+                    const m = String(Math.floor(recordingSeconds / 60)).padStart(2, '0');
+                    const s = String(recordingSeconds % 60).padStart(2, '0');
+                    timer.textContent = `${m}:${s}`;
+                }, 1000);
+
+            } catch (err) {
+                console.error(err);
+                showToast("No se pudo acceder al micrófono local: " + err.message, "error");
+            }
+        }
+
+        function playOriginal() {
+            const origAudio = document.getElementById('original-audio-element');
+            if (origAudio && origAudio.src) {
+                origAudio.play();
+            }
+        }
+
+        async function processRecording() {
+            if (!originalBlob) return;
+            const processBtn = document.getElementById('process-rec-btn');
+            const originalText = processBtn.textContent;
+            processBtn.disabled = true;
+            processBtn.textContent = "Procesando...";
+
+            // Create WAV structure out of original audio chunk to upload to API
+            // Since our backend accepts any WAV file, we can convert the recorded audio.
+            // A simple approach is sending it as multipart form-data.
+            const formData = new FormData();
+
+            // Generate a proper file name. Usually WebMediaRecorder generates webm or ogg,
+            // but we can name it recording.wav. Flask's wavfile.read handles standard WAV.
+            // If the browser recorded chunk is not directly WAV, let's convert or trust the server or
+            // use the web audio context to render it to WAV on the client side.
+            // To ensure standard WAV upload, we can decode originalBlob using Web Audio API on client
+            // and write standard WAV headers! This is extremely robust and avoids ffmpeg dependencies.
+            try {
+                showToast("Renderizando audio grabado a formato WAV lineal de alta fidelidad...");
+                const wavBlob = await convertToWavBlob(originalBlob);
+
+                formData.append('file', wavBlob, 'recorded_mic.wav');
+
+                const response = await fetch('/api/suppress', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    const errorJson = await response.json().catch(() => ({}));
+                    throw new Error(errorJson.error || "Fallo en el servidor de supresión de ruido");
+                }
+
+                cleanBlob = await response.blob();
+                const cleanUrl = URL.createObjectURL(cleanBlob);
+                const cleanAudio = document.getElementById('clean-audio-element');
+                cleanAudio.src = cleanUrl;
+
+                const playCleanBtn = document.getElementById('play-clean-btn');
+                playCleanBtn.disabled = false;
+                playCleanBtn.className = "bg-green-800 hover:bg-green-700 text-white px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5";
+
+                showToast("¡Audio filtrado con éxito! Escucha el resultado limpio.");
+
+            } catch (err) {
+                console.error(err);
+                showToast(err.message, "error");
+                fetchLogs();
+            } finally {
+                processBtn.disabled = false;
+                processBtn.textContent = originalText;
+            }
+        }
+
+        function playClean() {
+            const cleanAudio = document.getElementById('clean-audio-element');
+            if (cleanAudio && cleanAudio.src) {
+                cleanAudio.play();
+            }
+        }
+
+        // Helper: Converts a general Audio Blob (webm/ogg/etc) to a standard 16-bit PCM WAV Blob using Web Audio API
+        async function convertToWavBlob(audioBlob) {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
+            const arrayBuffer = await audioBlob.arrayBuffer();
+            const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+
+            // We want to write a standard 16-bit stereo WAV
+            const channels = 2;
+            const sampleRate = 48000;
+            const length = audioBuffer.duration * sampleRate;
+            const buffer = new ArrayBuffer(44 + length * channels * 2);
+            const view = new DataView(buffer);
+
+            /* RIFF identifier */
+            writeString(view, 0, 'RIFF');
+            /* file length */
+            view.setUint32(4, 36 + length * channels * 2, true);
+            /* RIFF type */
+            writeString(view, 8, 'WAVE');
+            /* format chunk identifier */
+            writeString(view, 12, 'fmt ');
+            /* format chunk length */
+            view.setUint32(16, 16, true);
+            /* sample format (raw PCM) */
+            view.setUint16(20, 1, true);
+            /* channel count */
+            view.setUint16(22, channels, true);
+            /* sample rate */
+            view.setUint32(24, sampleRate, true);
+            /* byte rate (sample rate * block align) */
+            view.setUint32(28, sampleRate * channels * 2, true);
+            /* block align (channel count * bytes per sample) */
+            view.setUint16(32, channels * 2, true);
+            /* bits per sample */
+            view.setUint16(34, 16, true);
+            /* data chunk identifier */
+            writeString(view, 36, 'data');
+            /* data chunk length */
+            view.setUint32(40, length * channels * 2, true);
+
+            // Write PCM interleaved data
+            const ch0 = audioBuffer.getChannelData(0);
+            const ch1 = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : ch0;
+
+            let offset = 44;
+            for (let i = 0; i < length; i++) {
+                // Channel 0 sample
+                let s0 = Math.max(-1, Math.min(1, ch0[i] || 0));
+                view.setInt16(offset, s0 < 0 ? s0 * 0x8000 : s0 * 0x7FFF, true);
+                offset += 2;
+
+                // Channel 1 sample
+                let s1 = Math.max(-1, Math.min(1, ch1[i] || 0));
+                view.setInt16(offset, s1 < 0 ? s1 * 0x8000 : s1 * 0x7FFF, true);
+                offset += 2;
+            }
+
+            return new Blob([buffer], { type: 'audio/wav' });
+        }
+
+        function writeString(view, offset, string) {
+            for (let i = 0; i < string.length; i++) {
+                view.setUint8(offset + i, string.charCodeAt(i));
+            }
+        }
+
+
+        // --- UI and general API Bindings ---
+
         // Update range display text
         const propDecrease = document.getElementById('prop-decrease');
         const propDecreaseVal = document.getElementById('prop-decrease-val');
