@@ -3,7 +3,7 @@ import io
 import threading
 import asyncio
 import logging
-from flask import Flask, request, jsonify, send_file
+from flask import Flask, request, jsonify, send_file, render_template
 import numpy as np
 import scipy.io.wavfile as wavfile
 import discord
@@ -15,10 +15,21 @@ from discord_bot import bot, suppressor
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("APIServer")
 
-app = Flask(__name__)
+app = Flask(__name__, template_folder="templates")
 
 # Instancia del loop de asyncio que utilizará el bot de Discord
 discord_loop = None
+
+@app.route("/", methods=["GET"])
+def serve_index():
+    """
+    Sirve el archivo frontend Single Page Application (SPA).
+    """
+    try:
+        return render_template("index.html")
+    except Exception as e:
+        # Fallback si no está el template en su carpeta, lo enviamos directamente
+        return send_file("templates/index.html")
 
 @app.route("/api/status", methods=["GET"])
 def get_status():
