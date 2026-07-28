@@ -8,7 +8,7 @@ import numpy as np
 import scipy.io.wavfile as wavfile
 import discord
 
-from noise_suppressor import NoiseSuppressor
+from noise_suppressor import NoiseSuppressor, save_error_log_with_instructions
 from discord_bot import bot, suppressor
 
 # Configurar logs
@@ -123,6 +123,8 @@ def suppress_audio():
 
     except Exception as e:
         logger.exception("Error al procesar el archivo de audio")
+        # Guardar log con instrucciones de instalación en caso de error
+        save_error_log_with_instructions("Endpoint /api/suppress en api_server", e)
         return jsonify({"error": f"Fallo al procesar el archivo de audio: {str(e)}"}), 500
 
 @app.route("/api/suppress-raw", methods=["POST"])
@@ -139,6 +141,8 @@ def suppress_raw_pcm():
         cleaned_pcm = suppressor.suppress_pcm_chunk(raw_pcm_data)
         return cleaned_pcm, 200, {"Content-Type": "application/octet-stream"}
     except Exception as e:
+        # Guardar log con instrucciones de instalación en caso de error
+        save_error_log_with_instructions("Endpoint /api/suppress-raw en api_server", e)
         return jsonify({"error": f"Error al procesar PCM crudo: {str(e)}"}), 500
 
 

@@ -132,5 +132,34 @@ class TestNoiseReductionApp(unittest.TestCase):
         self.assertEqual(out_sr, sr)
         self.assertEqual(len(out_data), len(noisy_signal_int16))
 
+    def test_error_logging_with_instructions(self):
+        """Verifica que al ocurrir un error se guarde el log en api_error_log.txt."""
+        import os
+        from unittest.mock import patch
+
+        log_file = "api_error_log.txt"
+        if os.path.exists(log_file):
+            os.remove(log_file)
+
+        from noise_suppressor import save_error_log_with_instructions
+
+        # Guardar un error simulado
+        try:
+            raise ValueError("Error simulado de prueba")
+        except ValueError as e:
+            save_error_log_with_instructions("Prueba Unitaria", e)
+
+        self.assertTrue(os.path.exists(log_file))
+        with open(log_file, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        self.assertIn("Prueba Unitaria", content)
+        self.assertIn("ValueError: Error simulado de prueba", content)
+        self.assertIn("pip install noisereduce discord.py pynacl davey flask requests numpy scipy soundfile librosa", content)
+
+        # Eliminar el archivo de log creado en la prueba
+        if os.path.exists(log_file):
+            os.remove(log_file)
+
 if __name__ == "__main__":
     unittest.main()
