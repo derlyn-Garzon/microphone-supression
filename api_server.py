@@ -1,9 +1,11 @@
 import os
 import io
+import json
+import datetime
 import threading
 import asyncio
 import logging
-from flask import Flask, request, jsonify, send_file
+from flask import Flask, request, jsonify, send_file, render_template
 import numpy as np
 import scipy.io.wavfile as wavfile
 import discord
@@ -17,8 +19,183 @@ logger = logging.getLogger("APIServer")
 
 app = Flask(__name__)
 
+# Archivo de logs con errores y soluciones
+LOG_FILE = "error_solutions.log"
+
+# Mapeo detallado de excepciones y sus soluciones
+ERROR_SOLUTIONS_MAP = {
+    "ValueError": (
+        "Se detectó un valor con tipo o rango incorrecto. "
+        "Solución: Verifique que todos los campos enviados en el request sean del formato esperado. "
+        "Por ejemplo, 'prop_decrease' debe ser un número flotante válido entre 0.0 y 1.0."
+    ),
+    "KeyError": (
+        "Falta un parámetro o clave obligatoria en el cuerpo de la petición. "
+        "Solución: Revise la estructura JSON o del formulario enviado. Asegúrese de incluir todas "
+        "las claves necesarias indicadas en la documentación de la API (ej. 'guild_id', 'channel_id')."
+    ),
+    "FileNotFoundError": (
+        "No se pudo encontrar el archivo especificado en la ruta provista. "
+        "Solución: Verifique que el archivo exista antes de intentar abrirlo, "
+        "o que la ruta/nombre del archivo enviado en el parámetro sea el correcto."
+    ),
+    "RuntimeError": (
+        "Ocurrió un error en tiempo de ejecución del bot de Discord o el loop de asyncio. "
+        "Solución: Asegúrese de que el Bot de Discord esté en ejecución configurando correctamente "
+        "la variable de entorno DISCORD_TOKEN. El bot debe iniciarse antes de llamar a estos endpoints."
+    ),
+    "discord.DiscordException": (
+        "La API de Discord rechazó la conexión o la petición enviada. "
+        "Solución: Revise que los IDs de servidor (guild_id) y de canal (channel_id) sean válidos. "
+        "Asegúrese también de que el bot tenga los permisos necesarios en el canal de voz ("
+        "conectar, hablar, ver canal) y que el token de Discord no haya expirado."
+    ),
+    "discord.errors.LoginFailure": (
+        "El token de Discord provisto no es válido o está desactualizado. "
+        "Solución: Genere un token de bot válido en el Discord Developer Portal e impórtelo mediante "
+        "'export DISCORD_TOKEN=\"tu_token\"' antes de arrancar el servidor."
+    ),
+    "Exception": (
+        "Se presentó un error general inesperado en el sistema. "
+        "Solución: Revise el mensaje de la excepción para obtener más detalles y contacte con soporte "
+        "técnico si el problema persiste. Asegúrese de que todas las dependencias del sistema "
+        "(noisereduce, pynacl, librosa, scipy) estén correctamente instaladas."
+    )
+}
+
+def log_error_and_solution(exc, context=""):
+    """
+    Registra el error en un archivo JSON de log (error_solutions.log) estructurado
+    con su respectiva solución asociada para que el frontend pueda leerlo fácilmente.
+    """
+    exc_type = type(exc).__name__
+    exc_msg = str(exc)
+
+    # Buscar una solución adaptada al tipo de excepción
+    solution = ERROR_SOLUTIONS_MAP.get(exc_type)
+    if not solution:
+        # Intento de matching por subclases si es algo de discord
+        if isinstance(exc, discord.DiscordException):
+            solution = ERROR_SOLUTIONS_MAP.get("discord.DiscordException")
+        else:
+            solution = ERROR_SOLUTIONS_MAP.get("Exception")
+
+    log_entry = {
+        "timestamp": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "exception_type": exc_type,
+        "message": exc_msg,
+        "context": context,
+        "solution": solution
+    }
+
+    try:
+        # Leer logs anteriores si existen
+        logs = []
+        if os.path.exists(LOG_FILE):
+            with open(LOG_FILE, "r", encoding="utf-8") as f:
+                try:
+                    logs = json.load(f)
+                    if not isinstance(logs, list):
+                        logs = []
+                except Exception:
+                    logs = []
+
+        logs.append(log_entry)
+
+        # Guardar la lista actualizada de logs
+        with open(LOG_FILE, "w", encoding="utf-8") as f:
+            json.dump(logs, f, indent=4, ensure_ascii=False)
+
+        logger.info(f"Error registrado con solución en {LOG_FILE}: {exc_type} - {exc_msg}")
+    except Exception as e:
+        logger.error(f"Fallo crítico al guardar log de error en archivo: {e}")
+
 # Instancia del loop de asyncio que utilizará el bot de Discord
 discord_loop = None
+
+@app.errorhandler(Exception)
+def handle_global_exception(e):
+    """
+    Manejador global de excepciones para registrar errores inesperados
+    en la API y asociarles su solución correspondiente.
+    """
+    # Excluir excepciones de HTTP internas de Flask que son normales (como 404)
+    from werkzeug.exceptions import HTTPException
+    if isinstance(e, HTTPException):
+        return jsonify({"error": e.description}), e.code
+
+    log_error_and_solution(e, context=f"Manejador global de Flask interceptó error en ruta: {request.path}")
+
+    # Retornar respuesta formateada al cliente
+    exc_type = type(e).__name__
+    solution = ERROR_SOLUTIONS_MAP.get(exc_type, ERROR_SOLUTIONS_MAP["Exception"])
+    return jsonify({
+        "error": str(e),
+        "exception_type": exc_type,
+        "solution": solution
+    }), 500
+
+@app.route("/", methods=["GET"])
+def index():
+    """
+    Sirve la interfaz frontend interactiva.
+    """
+    return render_template("index.html")
+
+@app.route("/api/logs", methods=["GET"])
+def get_logs():
+    """
+    Retorna la lista de errores y soluciones registrados en el archivo error_solutions.log.
+    Soporta opcionalmente el parámetro '?clear=true' para vaciar la bitácora.
+    """
+    clear = request.args.get("clear", "false").lower() == "true"
+    if clear:
+        try:
+            with open(LOG_FILE, "w", encoding="utf-8") as f:
+                json.dump([], f)
+            return jsonify([])
+        except Exception as e:
+            log_error_and_solution(e, context="Limpieza de logs")
+            return jsonify({"error": f"No se pudo limpiar el archivo de logs: {e}"}), 500
+
+    logs = []
+    if os.path.exists(LOG_FILE):
+        try:
+            with open(LOG_FILE, "r", encoding="utf-8") as f:
+                logs = json.load(f)
+        except Exception as e:
+            logger.error(f"Error al leer archivo de logs: {e}")
+            logs = []
+    return jsonify(logs)
+
+@app.route("/api/test-error", methods=["POST"])
+def test_error():
+    """
+    Endpoint de prueba para simular intencionalmente un tipo de excepción
+    y verificar que el sistema de logs y soluciones actúe de manera correcta.
+    """
+    data = request.get_json() or {}
+    err_type = data.get("error_type", "value_error")
+
+    try:
+        if err_type == "value_error":
+            raise ValueError("El valor de tasa de reducción provisto '1.5' es inválido.")
+        elif err_type == "discord_exception":
+            raise discord.DiscordException("No se pudo establecer conexión con los servidores de voz de Discord.")
+        elif err_type == "file_not_found":
+            raise FileNotFoundError("El archivo de audio temporal 'temp_34291.wav' no existe.")
+        elif err_type == "runtime_error":
+            raise RuntimeError("El loop de ejecución de asyncio del bot se detuvo de manera inesperada.")
+        else:
+            raise Exception("Excepción genérica del sistema simulada.")
+    except Exception as e:
+        log_error_and_solution(e, context="Endpoint de prueba de error")
+        return jsonify({
+            "error": str(e),
+            "exception_type": type(e).__name__,
+            "message": "Error simulado y guardado correctamente."
+        }), 400
+
 
 @app.route("/api/status", methods=["GET"])
 def get_status():
@@ -74,7 +251,8 @@ def update_config():
     if "prop_decrease" in data:
         try:
             suppressor.prop_decrease = float(data["prop_decrease"])
-        except ValueError:
+        except ValueError as e:
+            log_error_and_solution(e, context="update_config - conversion float")
             return jsonify({"error": "prop_decrease debe ser un número flotante"}), 400
 
     return jsonify({
@@ -94,11 +272,15 @@ def suppress_audio():
     Retorna el archivo WAV limpio sin ruido de fondo.
     """
     if "file" not in request.files:
-        return jsonify({"error": "No se proporcionó ningún archivo en el parámetro 'file'"}), 400
+        err = KeyError("No se proporcionó ningún archivo en el parámetro 'file'")
+        log_error_and_solution(err, context="suppress_audio")
+        return jsonify({"error": str(err)}), 400
 
     file = request.files["file"]
     if file.filename == "":
-        return jsonify({"error": "Nombre de archivo vacío"}), 400
+        err = ValueError("Nombre de archivo vacío")
+        log_error_and_solution(err, context="suppress_audio")
+        return jsonify({"error": str(err)}), 400
 
     try:
         # Leer el archivo WAV desde memoria
@@ -122,6 +304,7 @@ def suppress_audio():
         )
 
     except Exception as e:
+        log_error_and_solution(e, context="suppress_audio processing")
         logger.exception("Error al procesar el archivo de audio")
         return jsonify({"error": f"Fallo al procesar el archivo de audio: {str(e)}"}), 500
 
@@ -133,12 +316,15 @@ def suppress_raw_pcm():
     """
     raw_pcm_data = request.data
     if not raw_pcm_data:
-        return jsonify({"error": "No se recibieron bytes de PCM en el cuerpo del request"}), 400
+        err = ValueError("No se recibieron bytes de PCM en el cuerpo del request")
+        log_error_and_solution(err, context="suppress_raw_pcm")
+        return jsonify({"error": str(err)}), 400
 
     try:
         cleaned_pcm = suppressor.suppress_pcm_chunk(raw_pcm_data)
         return cleaned_pcm, 200, {"Content-Type": "application/octet-stream"}
     except Exception as e:
+        log_error_and_solution(e, context="suppress_raw_pcm processing")
         return jsonify({"error": f"Error al procesar PCM crudo: {str(e)}"}), 500
 
 
@@ -162,14 +348,18 @@ def discord_connect():
     }
     """
     if not bot.is_ready():
-        return jsonify({"error": "El bot de Discord no está en línea o no ha iniciado sesión."}), 503
+        err = RuntimeError("El bot de Discord no está en línea o no ha iniciado sesión.")
+        log_error_and_solution(err, context="discord_connect")
+        return jsonify({"error": str(err)}), 503
 
     data = request.get_json() or {}
     guild_id = data.get("guild_id")
     channel_id = data.get("channel_id")
 
     if not channel_id:
-        return jsonify({"error": "El parámetro 'channel_id' es obligatorio."}), 400
+        err = KeyError("El parámetro 'channel_id' es obligatorio.")
+        log_error_and_solution(err, context="discord_connect")
+        return jsonify({"error": str(err)}), 400
 
     async def join_channel_coro():
         # Buscar el canal de voz
@@ -200,8 +390,12 @@ def discord_connect():
 
     try:
         res_data, status_code = run_async_coro(join_channel_coro())
+        if status_code != 200:
+            err = discord.DiscordException(res_data.get("error", "Error desconocido"))
+            log_error_and_solution(err, context="discord_connect join_channel_coro")
         return jsonify(res_data), status_code
     except Exception as e:
+        log_error_and_solution(e, context="discord_connect async execution")
         return jsonify({"error": f"Error de comunicación con Discord: {str(e)}"}), 500
 
 @app.route("/api/discord/disconnect", methods=["POST"])
@@ -214,13 +408,17 @@ def discord_disconnect():
     }
     """
     if not bot.is_ready():
-        return jsonify({"error": "El bot de Discord no está en línea."}), 503
+        err = RuntimeError("El bot de Discord no está en línea.")
+        log_error_and_solution(err, context="discord_disconnect")
+        return jsonify({"error": str(err)}), 503
 
     data = request.get_json() or {}
     guild_id = data.get("guild_id")
 
     if not guild_id:
-        return jsonify({"error": "El parámetro 'guild_id' es obligatorio."}), 400
+        err = KeyError("El parámetro 'guild_id' es obligatorio.")
+        log_error_and_solution(err, context="discord_disconnect")
+        return jsonify({"error": str(err)}), 400
 
     async def leave_channel_coro():
         guild = bot.get_guild(int(guild_id))
@@ -236,8 +434,12 @@ def discord_disconnect():
 
     try:
         res_data, status_code = run_async_coro(leave_channel_coro())
+        if status_code != 200:
+            err = discord.DiscordException(res_data.get("error", "Error al desconectar"))
+            log_error_and_solution(err, context="discord_disconnect leave_channel_coro")
         return jsonify(res_data), status_code
     except Exception as e:
+        log_error_and_solution(e, context="discord_disconnect async execution")
         return jsonify({"error": f"Error de comunicación con Discord: {str(e)}"}), 500
 
 
@@ -252,14 +454,18 @@ def discord_stream():
     }
     """
     if not bot.is_ready():
-        return jsonify({"error": "El bot de Discord no está en línea."}), 503
+        err = RuntimeError("El bot de Discord no está en línea.")
+        log_error_and_solution(err, context="discord_stream")
+        return jsonify({"error": str(err)}), 503
 
     data = request.get_json() or {}
     guild_id = data.get("guild_id")
     noise = data.get("noise", "on")
 
     if not guild_id:
-        return jsonify({"error": "El parámetro 'guild_id' es obligatorio."}), 400
+        err = KeyError("El parámetro 'guild_id' es obligatorio.")
+        log_error_and_solution(err, context="discord_stream")
+        return jsonify({"error": str(err)}), 400
 
     async def stream_audio_coro():
         from discord_bot import SimulatedMicrophoneSource, NoiseSuppressedAudioSource
@@ -288,8 +494,12 @@ def discord_stream():
 
     try:
         res_data, status_code = run_async_coro(stream_audio_coro())
+        if status_code != 200:
+            err = discord.DiscordException(res_data.get("error", "Error al iniciar transmisión"))
+            log_error_and_solution(err, context="discord_stream stream_audio_coro")
         return jsonify(res_data), status_code
     except Exception as e:
+        log_error_and_solution(e, context="discord_stream async execution")
         return jsonify({"error": f"Error al iniciar la transmisión: {str(e)}"}), 500
 
 

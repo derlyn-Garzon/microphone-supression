@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Supresión de Ruido con Integración de Discord</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen font-sans">
+    <header class="bg-gray-800 border-b border-gray-700 py-4 px-6 shadow-md">
+        <div class="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4">
+            <div class="flex items-center gap-3">
+                <i class="fa-solid fa-microphone-slash text-indigo-500 text-3xl"></i>
+                <div>
+                    <h1 class="text-xl font-bold tracking-wide">DeNoise Gateway</h1>
+                    <p class="text-xs text-gray-400">Supresor de Ruido Inteligente & Integración con Discord</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-4">
+                <span id="server-status" class="flex items-center gap-2 bg-green-950 text-green-400 text-xs px-3 py-1.5 rounded-full border border-green-800">
+                    <span class="h-2 w-2 rounded-full bg-green-500 animate-ping"></span>
+                    Servidor en Línea
+                </span>
+                <span id="bot-status" class="flex items-center gap-2 bg-red-950 text-red-400 text-xs px-3 py-1.5 rounded-full border border-red-800">
+                    <span class="h-2 w-2 rounded-full bg-red-500"></span>
+                    Bot Offline
+                </span>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 py-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
+
+        <!-- Left panel: Control & Settings -->
+        <div class="lg:col-span-1 space-y-6">
+            <!-- Supressor Settings -->
+            <div class="bg-gray-800 border border-gray-700 rounded-xl p-6 shadow-lg">
+                <h2 class="text-lg font-semibold border-b border-gray-700 pb-3 mb-4 flex items-center gap-2 text-indigo-400">
+                    <i class="fa-solid fa-sliders"></i> Configuración del Filtro
+                </h2>
+                <form id="config-form" class="space-y-4">
+                    <div class="flex items-center justify-between">
+                        <label for="enabled-toggle" class="text-sm font-medium">Habilitar Supresión</label>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="enabled-toggle" class="sr-only peer" checked>
+                            <div class="w-11 h-6 bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                        </label>
+                    </div>
+
+                    <div class="flex items-center justify-between">
+                        <label for="stationary-toggle" class="text-sm font-medium flex flex-col">
+                            <span>Modo Estacionario</span>
+                            <span class="text-xs text-gray-400 font-normal">Filtra ruidos constantes</span>
+                        </label>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="stationary-toggle" class="sr-only peer" checked>
+                            <div class="w-11 h-6 bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                        </label>
+                    </div>
+
+                    <div class="space-y-2">
+                        <div class="flex justify-between text-sm">
+                            <label for="prop-decrease" class="font-medium">Nivel de Atenuación</label>
+                            <span id="prop-decrease-val" class="text-indigo-400 font-bold">1.0</span>
+                        </div>
+                        <input type="range" id="prop-decrease" min="0.0" max="1.0" step="0.05" value="1.0" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-indigo-500">
+                    </div>
+
+                    <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold py-2.5 px-4 rounded-lg transition duration-200 shadow-md">
+                        Aplicar Configuración
+                    </button>
+                </form>
+            </div>
+
+            <!-- Test simulated error -->
+            <div class="bg-gray-800 border border-gray-700 rounded-xl p-6 shadow-lg">
+                <h2 class="text-lg font-semibold border-b border-gray-700 pb-3 mb-4 flex items-center gap-2 text-pink-400">
+                    <i class="fa-solid fa-bug"></i> Simulador de Errores
+                </h2>
+                <p class="text-xs text-gray-400 mb-4">
+                    Provoca intencionadamente excepciones típicas del servidor para verificar cómo se detectan, se asocian con soluciones y se escriben en la bitácora de logs.
+                </p>
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="triggerSimulatedError('value_error')" class="bg-gray-700 hover:bg-gray-600 text-xs font-semibold py-2 px-3 rounded transition">
+                        ValueError
+                    </button>
+                    <button onclick="triggerSimulatedError('discord_exception')" class="bg-gray-700 hover:bg-gray-600 text-xs font-semibold py-2 px-3 rounded transition">
+                        DiscordError
+                    </button>
+                    <button onclick="triggerSimulatedError('file_not_found')" class="bg-gray-700 hover:bg-gray-600 text-xs font-semibold py-2 px-3 rounded transition">
+                        FileNotFound
+                    </button>
+                    <button onclick="triggerSimulatedError('runtime_error')" class="bg-gray-700 hover:bg-gray-600 text-xs font-semibold py-2 px-3 rounded transition">
+                        RuntimeError
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Middle & Right panel: Actions, Logs & Discord integration -->
+        <div class="lg:col-span-2 space-y-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <!-- Direct Audio Processing (WAV upload) -->
+                <div class="bg-gray-800 border border-gray-700 rounded-xl p-6 shadow-lg flex flex-col justify-between">
+                    <div>
+                        <h2 class="text-lg font-semibold border-b border-gray-700 pb-3 mb-4 flex items-center gap-2 text-indigo-400">
+                            <i class="fa-solid fa-file-audio"></i> Supresión de Audio WAV
+                        </h2>
+                        <p class="text-xs text-gray-400 mb-4">
+                            Sube un archivo de audio WAV ruidoso y recíbelo instantáneamente libre de ruidos ambientales conservando únicamente la voz humana clara.
+                        </p>
+                        <form id="wav-form" class="space-y-4">
+                            <div class="flex items-center justify-center w-full">
+                                <label for="wav-file" class="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed rounded-lg cursor-pointer bg-gray-900 border-gray-700 hover:border-gray-500 hover:bg-gray-850 transition">
+                                    <div class="flex flex-col items-center justify-center pt-5 pb-6">
+                                        <i class="fa-solid fa-cloud-arrow-up text-gray-500 text-2xl mb-2"></i>
+                                        <p class="mb-1 text-sm text-gray-400"><span class="font-semibold">Sube tu audio</span> o arrástralo</p>
+                                        <p class="text-xs text-gray-500" id="file-name-display">WAV (Max 10MB)</p>
+                                    </div>
+                                    <input id="wav-file" type="file" accept=".wav" class="hidden" required />
+                                </label>
+                            </div>
+                            <button type="submit" id="wav-btn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold py-2.5 px-4 rounded-lg transition shadow">
+                                Procesar y Descargar WAV Limpio
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Discord voice control -->
+                <div class="bg-gray-800 border border-gray-700 rounded-xl p-6 shadow-lg flex flex-col justify-between">
+                    <div>
+                        <h2 class="text-lg font-semibold border-b border-gray-700 pb-3 mb-4 flex items-center gap-2 text-blue-400">
+                            <i class="fa-brands fa-discord"></i> Control de Bot de Discord
+                        </h2>
+                        <p class="text-xs text-gray-400 mb-4">
+                            Conecta el Bot a tu canal de voz y arranca una transmisión de audio de micrófono simulado de alta calidad con ruido ajustable.
+                        </p>
+                        <form id="discord-form" class="space-y-4">
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label class="block text-xs text-gray-400 mb-1" for="guild-id">Guild ID</label>
+                                    <input type="text" id="guild-id" class="w-full bg-gray-900 border border-gray-700 rounded-lg py-1.5 px-3 text-xs focus:ring-1 focus:ring-indigo-500 outline-none" placeholder="123456789">
+                                </div>
+                                <div>
+                                    <label class="block text-xs text-gray-400 mb-1" for="channel-id">Canal ID</label>
+                                    <input type="text" id="channel-id" class="w-full bg-gray-900 border border-gray-700 rounded-lg py-1.5 px-3 text-xs focus:ring-1 focus:ring-indigo-500 outline-none" placeholder="987654321">
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2 pt-2">
+                                <button type="button" onclick="connectBot()" class="bg-blue-600 hover:bg-blue-700 text-xs font-semibold py-2 rounded-lg transition">
+                                    Conectar Bot
+                                </button>
+                                <button type="button" onclick="disconnectBot()" class="bg-gray-700 hover:bg-gray-600 text-xs font-semibold py-2 rounded-lg transition">
+                                    Desconectar Bot
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                    <div class="border-t border-gray-700 pt-4 mt-4 space-y-3">
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="text-gray-400">Simulación de Ruido en Stream:</span>
+                            <div class="flex gap-2">
+                                <button onclick="streamAudio('on')" class="bg-red-950 text-red-400 border border-red-800 px-3 py-1 rounded hover:bg-red-900 transition">Con Ruido</button>
+                                <button onclick="streamAudio('off')" class="bg-green-950 text-green-400 border border-green-800 px-3 py-1 rounded hover:bg-green-900 transition">Limpio</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Errors and Solutions Console (Log view) -->
+            <div class="bg-gray-800 border border-gray-700 rounded-xl p-6 shadow-lg">
+                <div class="flex justify-between items-center border-b border-gray-700 pb-3 mb-4">
+                    <h2 class="text-lg font-semibold flex items-center gap-2 text-yellow-400">
+                        <i class="fa-solid fa-circle-exclamation"></i> Consola de Errores y Soluciones
+                    </h2>
+                    <div class="flex gap-2">
+                        <button onclick="fetchLogs()" class="bg-gray-700 hover:bg-gray-600 text-xs px-3 py-1 rounded transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-rotate"></i> Actualizar
+                        </button>
+                        <button onclick="clearLogs()" class="bg-gray-700 hover:bg-red-950 hover:text-red-400 text-xs px-3 py-1 rounded transition flex items-center gap-1.5">
+                            <i class="fa-solid fa-trash"></i> Limpiar
+                        </button>
+                    </div>
+                </div>
+
+                <div id="logs-container" class="space-y-4 max-h-96 overflow-y-auto pr-2">
+                    <div class="text-center text-gray-500 py-6 text-sm">
+                        <i class="fa-solid fa-circle-check text-green-500 text-2xl mb-2 block"></i>
+                        No se han registrado errores o problemas en el sistema.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <footer class="bg-gray-950 border-t border-gray-800 py-6 text-center text-gray-500 text-xs mt-12">
+        <p>&copy; 2025 DeNoise Gateway. Todos los derechos reservados.</p>
+        <p class="mt-1">Arquitectura de Procesamiento de Audio y Supresión de Ruido para Microfóno.</p>
+    </footer>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-5 right-5 bg-indigo-600 border border-indigo-500 text-white px-5 py-3 rounded-lg shadow-2xl transition duration-300 transform translate-y-20 opacity-0 pointer-events-none flex items-center gap-3">
+        <i class="fa-solid fa-circle-info" id="toast-icon"></i>
+        <span id="toast-message" class="text-sm font-medium">Notificación</span>
+    </div>
+
+    <script>
+        // Update range display text
+        const propDecrease = document.getElementById('prop-decrease');
+        const propDecreaseVal = document.getElementById('prop-decrease-val');
+        propDecrease.addEventListener('input', () => {
+            propDecreaseVal.textContent = propDecrease.value;
+        });
+
+        // Show file name on upload input
+        const wavFile = document.getElementById('wav-file');
+        const fileNameDisplay = document.getElementById('file-name-display');
+        wavFile.addEventListener('change', () => {
+            if (wavFile.files.length > 0) {
+                fileNameDisplay.textContent = wavFile.files[0].name;
+                fileNameDisplay.className = "text-xs text-indigo-400 font-bold";
+            } else {
+                fileNameDisplay.textContent = "WAV (Max 10MB)";
+                fileNameDisplay.className = "text-xs text-gray-500";
+            }
+        });
+
+        // Toast Helper
+        function showToast(message, type = 'success') {
+            const toast = document.getElementById('toast');
+            const toastMsg = document.getElementById('toast-message');
+            const toastIcon = document.getElementById('toast-icon');
+
+            toastMsg.textContent = message;
+
+            if (type === 'error') {
+                toast.className = "fixed bottom-5 right-5 bg-red-950 border border-red-500 text-red-200 px-5 py-3 rounded-lg shadow-2xl transition duration-300 flex items-center gap-3";
+                toastIcon.className = "fa-solid fa-triangle-exclamation text-red-400";
+            } else {
+                toast.className = "fixed bottom-5 right-5 bg-indigo-950 border border-indigo-500 text-indigo-200 px-5 py-3 rounded-lg shadow-2xl transition duration-300 flex items-center gap-3";
+                toastIcon.className = "fa-solid fa-circle-info text-indigo-400";
+            }
+
+            toast.classList.remove('translate-y-20', 'opacity-0', 'pointer-events-none');
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0', 'pointer-events-none');
+            }, 4000);
+        }
+
+        // Fetch Status on load
+        async function fetchStatus() {
+            try {
+                const response = await fetch('/api/status');
+                if (!response.ok) throw new Error("Error fetching status");
+                const data = await response.json();
+
+                // Update elements
+                document.getElementById('enabled-toggle').checked = data.noise_suppressor.enabled;
+                document.getElementById('stationary-toggle').checked = data.noise_suppressor.stationary;
+                document.getElementById('prop-decrease').value = data.noise_suppressor.prop_decrease;
+                document.getElementById('prop-decrease-val').textContent = data.noise_suppressor.prop_decrease;
+
+                const botSpan = document.getElementById('bot-status');
+                if (data.discord_bot.online) {
+                    botSpan.className = "flex items-center gap-2 bg-green-950 text-green-400 text-xs px-3 py-1.5 rounded-full border border-green-800";
+                    botSpan.innerHTML = `<span class="h-2 w-2 rounded-full bg-green-500 animate-pulse"></span>Bot: ${data.discord_bot.username}`;
+                } else {
+                    botSpan.className = "flex items-center gap-2 bg-red-950 text-red-400 text-xs px-3 py-1.5 rounded-full border border-red-800";
+                    botSpan.innerHTML = `<span class="h-2 w-2 rounded-full bg-red-500"></span>Bot Offline`;
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        // Fetch logs on load and when clicking refresh
+        async function fetchLogs() {
+            try {
+                const response = await fetch('/api/logs');
+                if (!response.ok) throw new Error("No se pudieron cargar los logs");
+                const logs = await response.json();
+
+                const container = document.getElementById('logs-container');
+                if (logs.length === 0) {
+                    container.innerHTML = `
+                        <div class="text-center text-gray-500 py-6 text-sm">
+                            <i class="fa-solid fa-circle-check text-green-500 text-2xl mb-2 block"></i>
+                            No se han registrado errores o problemas en el sistema.
+                        </div>`;
+                    return;
+                }
+
+                container.innerHTML = logs.map(log => `
+                    <div class="bg-gray-900 border-l-4 border-red-500 p-4 rounded-r-lg space-y-2">
+                        <div class="flex justify-between items-start">
+                            <span class="text-xs bg-red-950 text-red-400 font-bold px-2.5 py-0.5 rounded border border-red-850">
+                                ${log.exception_type}
+                            </span>
+                            <span class="text-[10px] text-gray-500 font-mono">${log.timestamp}</span>
+                        </div>
+                        <p class="text-sm text-gray-200 font-medium">
+                            <strong class="text-red-400">Error:</strong> ${log.message}
+                        </p>
+                        ${log.context ? `<p class="text-xs text-gray-400 italic">Contexto: ${log.context}</p>` : ''}
+                        <div class="bg-indigo-950 bg-opacity-40 border border-indigo-900 p-3 rounded mt-2 text-xs">
+                            <div class="font-bold text-indigo-400 mb-1 flex items-center gap-1">
+                                <i class="fa-solid fa-screwdriver-wrench"></i> Solución Recomendada:
+                            </div>
+                            <p class="text-indigo-200 leading-relaxed">${log.solution}</p>
+                        </div>
+                    </div>
+                `).join('');
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        // Trigger simulated errors
+        async function triggerSimulatedError(errorType) {
+            try {
+                const response = await fetch('/api/test-error', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ error_type: errorType })
+                });
+                const resData = await response.json();
+                if (!response.ok) {
+                    showToast(`Error generado: ${resData.error || 'Fallo'}`, 'error');
+                } else {
+                    showToast(resData.message);
+                }
+                setTimeout(fetchLogs, 500);
+            } catch (err) {
+                showToast("Fallo al conectar con el endpoint de prueba", 'error');
+                setTimeout(fetchLogs, 500);
+            }
+        }
+
+        // Clear logs
+        async function clearLogs() {
+            try {
+                const response = await fetch('/api/logs?clear=true', { method: 'GET' });
+                if (response.ok) {
+                    showToast("Bitácora de errores limpiada exitosamente");
+                    fetchLogs();
+                } else {
+                    throw new Error("No se pudo limpiar los logs");
+                }
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        // Save Config
+        document.getElementById('config-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const enabled = document.getElementById('enabled-toggle').checked;
+            const stationary = document.getElementById('stationary-toggle').checked;
+            const propDecreaseVal = parseFloat(document.getElementById('prop-decrease').value);
+
+            try {
+                const response = await fetch('/api/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        enabled,
+                        stationary,
+                        prop_decrease: propDecreaseVal
+                    })
+                });
+
+                if (!response.ok) throw new Error("Error al guardar la configuración");
+                showToast("Configuración del supresor de ruido actualizada");
+                fetchStatus();
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        });
+
+        // Submit WAV File
+        document.getElementById('wav-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fileInput = document.getElementById('wav-file');
+            if (fileInput.files.length === 0) return;
+
+            const btn = document.getElementById('wav-btn');
+            const originalText = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = "Procesando audio... por favor espera";
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+
+            try {
+                const response = await fetch('/api/suppress', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    const errorJson = await response.json().catch(() => ({}));
+                    throw new Error(errorJson.error || "Fallo al suprimir ruido del archivo WAV");
+                }
+
+                // Download processed file
+                const blob = await response.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = "cleaned_" + fileInput.files[0].name;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                window.URL.revokeObjectURL(url);
+                showToast("¡Archivo de audio limpiado y descargado!");
+                fileInput.value = "";
+                document.getElementById('file-name-display').textContent = "WAV (Max 10MB)";
+                document.getElementById('file-name-display').className = "text-xs text-gray-500";
+            } catch (err) {
+                showToast(err.message, 'error');
+                fetchLogs();
+            } finally {
+                btn.disabled = false;
+                btn.textContent = originalText;
+            }
+        });
+
+        // Discord Bot Connect
+        async function connectBot() {
+            const guild_id = document.getElementById('guild-id').value.trim();
+            const channel_id = document.getElementById('channel-id').value.trim();
+
+            if (!guild_id || !channel_id) {
+                showToast("Por favor introduce Guild ID y Canal ID", 'error');
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/discord/connect', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ guild_id, channel_id })
+                });
+
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || "Fallo al conectar el bot");
+
+                showToast(data.message);
+                fetchStatus();
+            } catch (err) {
+                showToast(err.message, 'error');
+                fetchLogs();
+            }
+        }
+
+        // Discord Bot Disconnect
+        async function disconnectBot() {
+            const guild_id = document.getElementById('guild-id').value.trim();
+
+            if (!guild_id) {
+                showToast("Introduce el Guild ID para desconectar", 'error');
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/discord/disconnect', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ guild_id })
+                });
+
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || "Fallo al desconectar el bot");
+
+                showToast(data.message);
+                fetchStatus();
+            } catch (err) {
+                showToast(err.message, 'error');
+                fetchLogs();
+            }
+        }
+
+        // Discord Stream Simulated Audio
+        async function streamAudio(noiseState) {
+            const guild_id = document.getElementById('guild-id').value.trim();
+
+            if (!guild_id) {
+                showToast("Se requiere el Guild ID para iniciar la transmisión", 'error');
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/discord/stream', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ guild_id, noise: noiseState })
+                });
+
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || "Fallo al iniciar el streaming");
+
+                showToast(data.message);
+                fetchStatus();
+            } catch (err) {
+                showToast(err.message, 'error');
+                fetchLogs();
+            }
+        }
+
+        // Main lifecycle
+        fetchStatus();
+        fetchLogs();
+        setInterval(fetchStatus, 15000); // refresh status every 15s
+    </script>
+</body>
+</html>

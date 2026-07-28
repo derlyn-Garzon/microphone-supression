@@ -1,16 +1,32 @@
 import unittest
 import io
 import json
+import os
 import numpy as np
 import scipy.io.wavfile as wavfile
 from noise_suppressor import NoiseSuppressor
-from api_server import app
+from api_server import app, LOG_FILE
 
 class TestNoiseReductionApp(unittest.TestCase):
     def setUp(self):
         # Crear un cliente de pruebas para Flask
         self.app = app.test_client()
         self.app.testing = True
+
+        # Limpiar logs antes de correr cada test
+        if os.path.exists(LOG_FILE):
+            try:
+                os.remove(LOG_FILE)
+            except Exception:
+                pass
+
+    def tearDown(self):
+        # Limpiar logs de prueba
+        if os.path.exists(LOG_FILE):
+            try:
+                os.remove(LOG_FILE)
+            except Exception:
+                pass
 
     def test_noise_suppressor_pcm_bytes_length(self):
         """
@@ -131,6 +147,44 @@ class TestNoiseReductionApp(unittest.TestCase):
         out_sr, out_data = wavfile.read(output_buffer)
         self.assertEqual(out_sr, sr)
         self.assertEqual(len(out_data), len(noisy_signal_int16))
+
+    def test_api_index_html(self):
+        """Verifica que la ruta raíz sirve el HTML del frontend con código 200."""
+        response = self.app.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"DeNoise Gateway", response.data)
+
+    def test_error_handling_and_logging_with_solutions(self):
+        """
+        Verifica que al provocar un error el manejador global
+        lo capture, lo guarde en LOG_FILE con su correspondiente
+        solución recomendada y esté accesible a través de /api/logs.
+        """
+        # Simular ValueError
+        payload = {"error_type": "value_error"}
+        response = self.app.post(
+            "/api/test-error",
+            data=json.dumps(payload),
+            content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 400)
+        data = json.loads(response.data)
+        self.assertEqual(data["exception_type"], "ValueError")
+
+        # Recuperar logs
+        logs_response = self.app.get("/api/logs")
+        self.assertEqual(logs_response.status_code, 200)
+        logs = json.loads(logs_response.data)
+        self.assertGreater(len(logs), 0)
+
+        last_log = logs[-1]
+        self.assertEqual(last_log["exception_type"], "ValueError")
+        self.assertIn("Solución: Verifique que todos los campos", last_log["solution"])
+
+        # Verificar limpieza de logs
+        clear_response = self.app.get("/api/logs?clear=true")
+        self.assertEqual(clear_response.status_code, 200)
+        self.assertEqual(json.loads(clear_response.data), [])
 
 if __name__ == "__main__":
     unittest.main()
