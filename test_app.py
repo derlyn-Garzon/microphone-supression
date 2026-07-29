@@ -155,6 +155,8 @@ class TestNoiseReductionApp(unittest.TestCase):
         self.assertIn(b"DeNoise Gateway", response.data)
         self.assertIn(b"Grabar Audio Directamente desde la App", response.data)
         self.assertIn(b"record-btn", response.data)
+        self.assertIn(b"download-orig-btn", response.data)
+        self.assertIn(b"download-clean-btn", response.data)
 
     def test_error_handling_and_logging_with_solutions(self):
         """

@@ -135,13 +135,23 @@
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 hidden" id="audio-players-container">
-                    <div>
-                        <p class="text-xs text-gray-500 mb-1">Audio Original Grabadó:</p>
-                        <audio id="original-audio-element" controls class="w-full h-8 bg-gray-900 rounded"></audio>
+                    <div class="bg-gray-900 bg-opacity-50 p-4 rounded-lg border border-gray-800 flex flex-col justify-between gap-3">
+                        <div>
+                            <p class="text-xs text-gray-400 mb-1 font-bold">Audio Original Grabado:</p>
+                            <audio id="original-audio-element" controls class="w-full h-8 bg-gray-950 rounded"></audio>
+                        </div>
+                        <button id="download-orig-btn" onclick="downloadOriginal()" class="w-full bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs py-1.5 px-3 rounded flex items-center justify-center gap-1.5 font-semibold border border-gray-700 transition">
+                            <i class="fa-solid fa-download"></i> Descargar Original (WAV)
+                        </button>
                     </div>
-                    <div>
-                        <p class="text-xs text-gray-500 mb-1">Audio Limpio (Sin Ruido Ambiente):</p>
-                        <audio id="clean-audio-element" controls class="w-full h-8 bg-gray-900 rounded"></audio>
+                    <div class="bg-gray-900 bg-opacity-50 p-4 rounded-lg border border-gray-800 flex flex-col justify-between gap-3">
+                        <div>
+                            <p class="text-xs text-green-400 mb-1 font-bold">Audio Limpio (Sin Ruido Ambiente):</p>
+                            <audio id="clean-audio-element" controls class="w-full h-8 bg-gray-950 rounded"></audio>
+                        </div>
+                        <button id="download-clean-btn" onclick="downloadClean()" disabled class="w-full bg-indigo-950 hover:bg-indigo-900 text-indigo-300 disabled:bg-gray-800 disabled:text-gray-500 disabled:border-gray-700 disabled:cursor-not-allowed text-xs py-1.5 px-3 rounded flex items-center justify-center gap-1.5 font-semibold border border-indigo-900 transition">
+                            <i class="fa-solid fa-file-arrow-down"></i> Descargar Limpio (WAV)
+                        </button>
                     </div>
                 </div>
             </div>
@@ -321,6 +331,11 @@
                     const processBtn = document.getElementById('process-rec-btn');
                     processBtn.disabled = false;
 
+                    // Disable clean download buttons initially until processed
+                    const downloadCleanBtn = document.getElementById('download-clean-btn');
+                    downloadCleanBtn.disabled = true;
+                    downloadCleanBtn.className = "w-full bg-gray-800 hover:bg-gray-700 text-gray-500 border border-gray-700 text-xs py-1.5 px-3 rounded flex items-center justify-center gap-1.5 font-semibold cursor-not-allowed transition";
+
                     // Stop all stream tracks to release microphone
                     stream.getTracks().forEach(track => track.stop());
                 };
@@ -364,16 +379,8 @@
             processBtn.textContent = "Procesando...";
 
             // Create WAV structure out of original audio chunk to upload to API
-            // Since our backend accepts any WAV file, we can convert the recorded audio.
-            // A simple approach is sending it as multipart form-data.
             const formData = new FormData();
 
-            // Generate a proper file name. Usually WebMediaRecorder generates webm or ogg,
-            // but we can name it recording.wav. Flask's wavfile.read handles standard WAV.
-            // If the browser recorded chunk is not directly WAV, let's convert or trust the server or
-            // use the web audio context to render it to WAV on the client side.
-            // To ensure standard WAV upload, we can decode originalBlob using Web Audio API on client
-            // and write standard WAV headers! This is extremely robust and avoids ffmpeg dependencies.
             try {
                 showToast("Renderizando audio grabado a formato WAV lineal de alta fidelidad...");
                 const wavBlob = await convertToWavBlob(originalBlob);
@@ -399,6 +406,11 @@
                 playCleanBtn.disabled = false;
                 playCleanBtn.className = "bg-green-800 hover:bg-green-700 text-white px-3.5 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5";
 
+                // Enable clean download button
+                const downloadCleanBtn = document.getElementById('download-clean-btn');
+                downloadCleanBtn.disabled = false;
+                downloadCleanBtn.className = "w-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs py-1.5 px-3 rounded flex items-center justify-center gap-1.5 font-semibold border border-indigo-500 transition cursor-pointer";
+
                 showToast("¡Audio filtrado con éxito! Escucha el resultado limpio.");
 
             } catch (err) {
@@ -416,6 +428,37 @@
             if (cleanAudio && cleanAudio.src) {
                 cleanAudio.play();
             }
+        }
+
+        // Action: triggers browser download for original WAV recording
+        async function downloadOriginal() {
+            if (!originalBlob) return;
+            try {
+                showToast("Preparando descarga del audio original...");
+                const wavBlob = await convertToWavBlob(originalBlob);
+                triggerBlobDownload(wavBlob, "grabacion_original.wav");
+            } catch (err) {
+                showToast("Fallo al descargar el archivo: " + err.message, "error");
+            }
+        }
+
+        // Action: triggers browser download for cleaned WAV recording
+        function downloadClean() {
+            if (!cleanBlob) return;
+            showToast("Descargando audio limpio filtrado...");
+            triggerBlobDownload(cleanBlob, "grabacion_limpia.wav");
+        }
+
+        // Download Helper
+        function triggerBlobDownload(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
         }
 
         // Helper: Converts a general Audio Blob (webm/ogg/etc) to a standard 16-bit PCM WAV Blob using Web Audio API
