@@ -190,5 +190,48 @@ class TestNoiseReductionApp(unittest.TestCase):
         self.assertEqual(clear_response.status_code, 200)
         self.assertEqual(json.loads(clear_response.data), [])
 
+    def test_log_client_error_endpoint(self):
+        """
+        Verifica que el endpoint /api/log-client-error registre correctamente
+        los errores generados en el lado del cliente (como Failed to fetch).
+        """
+        payload = {
+            "error": "TypeError: Failed to fetch",
+            "type": "Failed to fetch",
+            "context": "test recording upload"
+        }
+        response = self.app.post(
+            "/api/log-client-error",
+            data=json.dumps(payload),
+            content_type="application/json"
+        )
+        self.assertEqual(response.status_code, 200)
+
+        # Consultar logs para validar el mapeo y la solución
+        logs_response = self.app.get("/api/logs")
+        self.assertEqual(logs_response.status_code, 200)
+        logs = json.loads(logs_response.data)
+        self.assertGreater(len(logs), 0)
+
+        last_log = logs[-1]
+        self.assertEqual(last_log["exception_type"], "Failed to fetch")
+        self.assertIn("El navegador no pudo conectarse con la API", last_log["solution"])
+
+    def test_api_suppress_corrupt_wav(self):
+        """
+        Verifica que subir un archivo que no es un WAV válido a /api/suppress
+        retorne un error HTTP 400 limpio con un mensaje descriptivo en lugar de un error 500.
+        """
+        corrupt_bytes = b"NOT_A_WAV_FILE_DATA_AT_ALL"
+        response = self.app.post(
+            "/api/suppress",
+            data={"file": (io.BytesIO(corrupt_bytes), "corrupt_audio.wav")},
+            content_type="multipart/form-data"
+        )
+        self.assertEqual(response.status_code, 400)
+        data = json.loads(response.data)
+        self.assertIn("error", data)
+        self.assertIn("no es un WAV válido", data["error"])
+
 if __name__ == "__main__":
     unittest.main()

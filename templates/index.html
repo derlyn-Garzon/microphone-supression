@@ -361,6 +361,25 @@
             } catch (err) {
                 console.error(err);
                 showToast("No se pudo acceder al micrófono local: " + err.message, "error");
+                reportClientError(err.message || err, err.name || "MicAccessError", "navigator.mediaDevices.getUserMedia");
+            }
+        }
+
+        // Helper function to dispatch client errors to the Flask logging system
+        async function reportClientError(errorMsg, type = "ClientError", context = "Frontend JS") {
+            try {
+                await fetch('/api/log-client-error', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        error: errorMsg,
+                        type: type,
+                        context: context
+                    })
+                });
+                setTimeout(fetchLogs, 500);
+            } catch (loggingErr) {
+                console.error("No se pudo registrar el error en el servidor:", loggingErr);
             }
         }
 
@@ -416,7 +435,7 @@
             } catch (err) {
                 console.error(err);
                 showToast(err.message, "error");
-                fetchLogs();
+                reportClientError(err.message || err, err.name || "ProcessRecordingError", "processRecording - /api/suppress");
             } finally {
                 processBtn.disabled = false;
                 processBtn.textContent = originalText;
@@ -596,6 +615,7 @@
                 }
             } catch (err) {
                 console.error(err);
+                reportClientError(err.message || err, err.name || "FetchStatusError", "fetchStatus - /api/status");
             }
         }
 
@@ -638,6 +658,7 @@
                 `).join('');
             } catch (err) {
                 showToast(err.message, 'error');
+                // Don't recursive report fetchLogs error to avoid loop if server is offline
             }
         }
 
@@ -700,6 +721,7 @@
                 fetchStatus();
             } catch (err) {
                 showToast(err.message, 'error');
+                reportClientError(err.message || err, err.name || "ConfigError", "submit - /api/config");
             }
         });
 
@@ -744,7 +766,7 @@
                 document.getElementById('file-name-display').className = "text-xs text-gray-500";
             } catch (err) {
                 showToast(err.message, 'error');
-                fetchLogs();
+                reportClientError(err.message || err, err.name || "WavUploadError", "submit - /api/suppress");
             } finally {
                 btn.disabled = false;
                 btn.textContent = originalText;
@@ -775,7 +797,7 @@
                 fetchStatus();
             } catch (err) {
                 showToast(err.message, 'error');
-                fetchLogs();
+                reportClientError(err.message || err, err.name || "DiscordConnectError", "connectBot - /api/discord/connect");
             }
         }
 
@@ -802,7 +824,7 @@
                 fetchStatus();
             } catch (err) {
                 showToast(err.message, 'error');
-                fetchLogs();
+                reportClientError(err.message || err, err.name || "DiscordDisconnectError", "disconnectBot - /api/discord/disconnect");
             }
         }
 
@@ -829,7 +851,7 @@
                 fetchStatus();
             } catch (err) {
                 showToast(err.message, 'error');
-                fetchLogs();
+                reportClientError(err.message || err, err.name || "DiscordStreamError", "streamAudio - /api/discord/stream");
             }
         }
 

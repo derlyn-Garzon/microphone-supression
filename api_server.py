@@ -55,6 +55,22 @@ ERROR_SOLUTIONS_MAP = {
         "Solución: Genere un token de bot válido en el Discord Developer Portal e impórtelo mediante "
         "'export DISCORD_TOKEN=\"tu_token\"' antes de arrancar el servidor."
     ),
+    "Failed to fetch": (
+        "El navegador no pudo conectarse con la API del servidor de supresión de ruido (Failed to fetch). "
+        "Solución: Esto sucede normalmente cuando el servidor Flask se detiene, la conexión de red falla, "
+        "o el puerto de la API es inaccesible. Verifique en su consola/terminal que el servidor ('api_server.py') "
+        "esté activo y corriendo en el puerto correspondiente (ej. 5000), y que no existan bloqueos de firewall o red."
+    ),
+    "NotAllowedError": (
+        "Permiso de acceso al micrófono denegado por el navegador. "
+        "Solución: Haga clic en el ícono de candado en la barra de direcciones del navegador "
+        "y asegúrese de permitir el uso de 'Micrófono' para este sitio web. Luego reinicie la página."
+    ),
+    "NotFoundError": (
+        "No se encontró ningún micrófono conectado en este dispositivo. "
+        "Solución: Conecte un micrófono físico o active un dispositivo de entrada de audio válido "
+        "en la configuración de sonido de su sistema operativo."
+    ),
     "Exception": (
         "Se presentó un error general inesperado en el sistema. "
         "Solución: Revise el mensaje de la excepción para obtener más detalles y contacte con soporte "
@@ -71,8 +87,13 @@ def log_error_and_solution(exc, context=""):
     exc_type = type(exc).__name__
     exc_msg = str(exc)
 
-    # Buscar una solución adaptada al tipo de excepción
-    solution = ERROR_SOLUTIONS_MAP.get(exc_type)
+    # Buscar una solución adaptada al tipo de excepción por coincidencia de subcadena
+    solution = None
+    for key, sol in ERROR_SOLUTIONS_MAP.items():
+        if key.lower() in exc_type.lower() or key.lower() in exc_msg.lower():
+            solution = sol
+            break
+
     if not solution:
         # Intento de matching por subclases si es algo de discord
         if isinstance(exc, discord.DiscordException):
@@ -167,6 +188,29 @@ def get_logs():
             logger.error(f"Error al leer archivo de logs: {e}")
             logs = []
     return jsonify(logs)
+
+@app.route("/api/log-client-error", methods=["POST"])
+def log_client_error():
+    """
+    Recibe un error que ocurrió del lado del cliente (frontend) y lo registra
+    en la bitácora con su solución recomendada.
+    """
+    data = request.get_json() or {}
+    error_msg = data.get("error", "Error desconocido en el frontend")
+    error_type = data.get("type", "ClientError")
+    context = data.get("context", "Frontend UI Execution")
+
+    # Creamos un objeto Excepción ficticio o manejamos directamente la estructura
+    # para usar nuestro motor de mapeo de soluciones
+    class ClientException(Exception):
+        pass
+
+    ClientException.__name__ = error_type
+    exc = ClientException(error_msg)
+    log_error_and_solution(exc, context=context)
+
+    return jsonify({"message": "Error del cliente registrado con éxito."}), 200
+
 
 @app.route("/api/test-error", methods=["POST"])
 def test_error():
@@ -285,7 +329,12 @@ def suppress_audio():
     try:
         # Leer el archivo WAV desde memoria
         file_bytes = file.read()
-        sr, audio_data = wavfile.read(io.BytesIO(file_bytes))
+        try:
+            sr, audio_data = wavfile.read(io.BytesIO(file_bytes))
+        except Exception as wav_err:
+            # Capturar cabeceras de WAV corruptas o formatos no WAV subidos
+            err_msg = f"El archivo subido no es un WAV válido o está corrupto: {str(wav_err)}"
+            raise ValueError(err_msg)
 
         # El supresor de ruido espera formato flotante o int16
         # Si el audio es estéreo, procesar cada canal o convertirlo según NoiseSuppressor
@@ -303,6 +352,9 @@ def suppress_audio():
             download_name="cleaned_" + file.filename
         )
 
+    except ValueError as val_err:
+        log_error_and_solution(val_err, context="suppress_audio WAV parsing")
+        return jsonify({"error": str(val_err)}), 400
     except Exception as e:
         log_error_and_solution(e, context="suppress_audio processing")
         logger.exception("Error al procesar el archivo de audio")
